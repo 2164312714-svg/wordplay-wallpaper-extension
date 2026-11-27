@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "WordPlay 本地壁纸",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "description": "连接一次 Wallpaper Engine 目录，把本地图片和视频用作字游次元背景。文件仅保存在此浏览器，不上传。",
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "打开 WordPlay 壁纸库", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "background": { "service_worker": "src/background.js", "type": "module" },
+  "options_page": "manager.html",
+  "host_permissions": ["https://clovenb.xq0.cn/*", "http://clovenb.xq0.cn/*", "http://156.238.252.144/*", "http://127.0.0.1/*", "http://localhost/*"],
+  "content_scripts": [{
+    "matches": ["https://clovenb.xq0.cn/*", "http://clovenb.xq0.cn/*", "http://156.238.252.144/*", "http://127.0.0.1/*", "http://localhost/*"],
+    "js": ["src/content.js"], "css": ["src/content.css"], "run_at": "document_idle"
+  }],
+  "web_accessible_resources": [{
+    "resources": ["player.html", "src/player.js", "src/player.css", "src/core/storage.js", "src/core/media.js", "src/core/path.js", "src/core/policy.js"],
+    "matches": ["https://clovenb.xq0.cn/*", "http://clovenb.xq0.cn/*", "http://156.238.252.144/*", "http://127.0.0.1/*", "http://localhost/*"]
+  }],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'" }
+}

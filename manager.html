@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>WordPlay 壁纸</title>
+  <link rel="stylesheet" href="./src/manager.css">
+  <script type="module" src="./src/manager.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#library">跳到壁纸库</a>
+  <div class="app-shell">
+    <header class="page-header">
+      <div class="heading"><span class="brand-mark" aria-hidden="true">W</span><div><h1>WordPlay 壁纸</h1><p>你的本地收藏，成为故事的背景。</p></div></div>
+      <span class="local-label">本地读取 · 无需上传</span>
+    </header>
+    <section class="directory-bar" aria-label="已连接目录">
+      <div class="directory-info"><span class="connection-dot" id="connection-dot" aria-hidden="true"></span><div><strong id="directory-name">尚未连接目录</strong><p id="directory-status">连接一次，下次自动恢复。</p></div></div>
+      <div class="actions"><button id="reauthorize" class="primary" hidden>重新授权</button><button id="rescan" hidden>刷新目录</button><button id="cancel-scan" hidden>停止扫描</button><button id="connect" hidden>更换目录</button><button id="disconnect" class="quiet" hidden>断开目录</button></div>
+    </section>
+    <div id="error" class="message error" role="alert" hidden><span id="error-text"></span><button id="retry" hidden>重试</button><button id="retry-notify" hidden>重试同步</button><button id="dismiss-error" class="quiet">关闭提示</button></div>
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <main>
+      <section id="empty" class="empty-state" aria-labelledby="empty-title">
+        <svg class="folder-art" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M6 14a4 4 0 0 1 4-4h10l5 6h13a4 4 0 0 1 4 4v15a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V14Z" stroke="currentColor" stroke-width="2"/><path d="M17 28h14m-7-7v14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <h2 id="empty-title">把喜欢的壁纸带进 WordPlay</h2>
+        <p id="empty-description">选择 Wallpaper Engine 的壁纸目录，浏览并应用图片或视频。</p>
+        <button id="connect-empty" class="primary">连接 Wallpaper Engine 目录</button>
+        <p class="hint">只读访问原文件 · 仅保留正在使用的一张壁纸</p>
+      </section>
+      <div id="workspace" class="workspace" hidden>
+        <section id="library" class="library" aria-labelledby="library-title" tabindex="-1">
+          <div class="section-heading"><h2 id="library-title">壁纸库 <span id="item-count" class="count">0</span></h2><span class="hint">每页 60 项</span></div>
+          <div class="library-toolbar"><div class="search-field"><label class="sr-only" for="search">搜索壁纸</label><input id="search" type="search" placeholder="搜索壁纸名称" autocomplete="off"></div><label class="sr-only" for="kind-filter">媒体类型</label><select id="kind-filter"><option value="all">全部类型</option><option value="image">图片</option><option value="video">视频</option><option value="unsupported">场景 / 网页</option></select></div>
+          <p id="scan-status" role="status" aria-live="polite" hidden>正在扫描本地目录…</p>
+          <p id="warnings" class="hint" hidden></p>
+          <div id="grid" class="media-grid" aria-label="壁纸列表" aria-busy="false"></div>
+          <div id="no-results" class="no-results" hidden><h3 id="no-results-title">没有匹配的壁纸</h3><p id="no-results-description">试试其他名称或媒体类型。</p><button id="reset-filters">清除筛选</button></div>
+          <nav class="pagination" aria-label="壁纸分页"><span id="result-count" class="hint">共 0 项</span><div class="actions"><button id="previous-page" aria-label="上一页" disabled>上一页</button><span id="page-status" role="status" aria-live="polite">1 / 1</span><button id="next-page" aria-label="下一页" disabled>下一页</button></div></nav>
+        </section>
+        <aside class="preview-panel" aria-labelledby="preview-heading">
+          <h2 id="preview-heading">预览</h2>
+          <div class="preview-stage"><div id="preview-media"></div><p id="preview-placeholder">选择一张壁纸预览</p></div>
+          <div class="selection-details"><h3 id="selection-title">尚未选择壁纸</h3><p id="selection-meta" class="hint"></p><p id="selection-reason" class="hint">支持图片和浏览器可解码的视频。</p></div>
+          <div class="apply-footer"><button id="apply" class="primary" disabled>用作 WordPlay 背景</button><p class="hint">应用前检查文件，原始目录保持只读。</p></div>
+        </aside>
+      </div>
+    </main>
+    <section class="current-bar" aria-label="当前背景"><div class="current-info"><span class="hint">当前背景</span><strong id="current-title">WordPlay 默认背景</strong><span id="current-status" class="status-badge">默认</span></div><div class="actions"><button id="pause" disabled>暂停背景</button><button id="clear-current" class="quiet" disabled>恢复默认</button></div></section>
+    <footer class="page-footer">图片与视频保存在本机。场景和网页壁纸仅展示，不执行其内容。</footer>
+  </div>
+</body>
+</html>
