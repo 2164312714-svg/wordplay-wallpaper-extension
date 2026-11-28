@@ -5,8 +5,9 @@ import test from 'node:test'
 test('bridge policy is closed to unknown sites and messages', async () => {
   const { isAllowedSite, permittedMessage } = await import('../src/core/policy.js')
   assert.equal(isAllowedSite('https://clovenb.xq0.cn/scripts'), true)
+  assert.equal(isAllowedSite('https://www.wordplay.chat/scripts'), true)
   assert.equal(isAllowedSite('http://156.238.252.144:8082/game/1'), true)
-  for (const value of ['https://evil.example', 'https://clovenb.xq0.cn.evil.example', 'file:///x', 'data:text/html,x', 'not a url']) {
+  for (const value of ['https://evil.example', 'https://clovenb.xq0.cn.evil.example', 'https://www.wordplay.chat.evil.example', 'file:///x', 'data:text/html,x', 'not a url']) {
     assert.equal(isAllowedSite(value), false, value)
   }
   const id = 'test-extension'
@@ -27,6 +28,9 @@ test('manifest uses explicit sites and isolates local media in an extension fram
   assert.deepEqual(manifest.permissions || [], [])
   assert.ok(!JSON.stringify(manifest).includes('<all_urls>'))
   assert.ok(!JSON.stringify(manifest).includes('nativeMessaging'))
+  for (const patterns of [manifest.host_permissions, manifest.content_scripts[0].matches, manifest.web_accessible_resources[0].matches]) {
+    assert.ok(patterns.includes('https://www.wordplay.chat/*'))
+  }
   assert.equal(manifest.background.type, 'module')
   assert.match(manifest.content_security_policy.extension_pages, /script-src 'self'/)
   assert.doesNotMatch(manifest.content_security_policy.extension_pages, /script-src[^;]*blob:/)

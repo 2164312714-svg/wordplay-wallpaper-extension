@@ -1,4 +1,4 @@
-const HOSTS = new Set(['clovenb.xq0.cn', '156.238.252.144', '127.0.0.1', 'localhost'])
+const HOSTS = new Set(['www.wordplay.chat', 'clovenb.xq0.cn', '156.238.252.144', '127.0.0.1', 'localhost'])
 
 export function isAllowedSite(value) {
   try {
