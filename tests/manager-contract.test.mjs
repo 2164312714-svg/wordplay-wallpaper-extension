@@ -40,6 +40,11 @@ function directory(permission = 'granted', request) {
     requestPermission: request ?? (async () => 'granted') }
 }
 function item(id = 'a', kind = 'image') {
+  if (kind === 'web') {
+    const entry = new File(['<main>wallpaper</main>'], `${id}.html`, { type: 'text/html' })
+    return { id, title: `壁纸 ${id}`, kind, playable: true, asset: { path: entry.name, file: entry },
+      webFiles: [{ path: entry.name, file: entry }] }
+  }
   const file = new File(['media'], `${id}.${kind === 'image' ? 'png' : 'webm'}`, { type: `${kind}/${kind === 'image' ? 'png' : 'webm'}` })
   return { id, title: `壁纸 ${id}`, kind, playable: true, asset: { path: file.name, file } }
 }
@@ -72,16 +77,20 @@ async function setup(options = {}) {
     path: { safePath: p => p && !p.includes('..') && !p.startsWith('/') ? p : null,
       classifyMedia: name => /\.(png|jpe?g|webp|gif)$/i.test(name) ? 'image' : /\.(webm|mp4)$/i.test(name) ? 'video' : 'unsupported' },
     media: {
-      validateSelection: record => record.blob instanceof Blob && record.blob.size > 0,
+      validateSelection: record => record.kind === 'web'
+        ? record.version === 2 && record.files?.some(file => file.path === record.entryPath && file.blob instanceof Blob)
+        : record.blob instanceof Blob && record.blob.size > 0,
       async loadMedia(host, record) {
-        const node = document.createElement(record.kind === 'video' ? 'video' : 'img')
+        const node = document.createElement(record.kind === 'video' ? 'video' : record.kind === 'web' ? 'iframe' : 'img')
         host.append(node)
         const url = `blob:test-${++nextURL}`
         return { node, dispose() { node.remove(); revoked.push(url) } }
       },
+      ...options.media,
     },
-    runtime: { async sendMessage(message) { calls.push(['message', message]); return message.type === 'WP_WALLPAPER_GET' ? { ok: true, active: false } : { ok: true } }, ...options.runtime },
+    runtime: { async sendMessage(message) { calls.push(['message', message]); return message.type === 'WP_WALLPAPER_GET' ? { ok: true, active: false } : { ok: true, verified: true } }, ...options.runtime },
     pickDirectory: options.pickDirectory ?? (() => Promise.resolve(directory())),
+    directoryDiscovery: { locateWallpaperDirectory: options.locateDirectory ?? (async root => root) },
     decode: options.decode ?? (async () => { calls.push(['decode']) }),
     objectURL: { createObjectURL() { return `blob:test-${++nextURL}` }, revokeObjectURL(url) { revoked.push(url) } },
     reducedMotion: { matches: false, addEventListener() {}, removeEventListener() {} },
@@ -92,7 +101,7 @@ async function setup(options = {}) {
 }
 
 test('manager exposes the first-run and recovery controls', () => {
-  for (const label of ['连接 Wallpaper Engine 目录', '每页 60 项', '用作 WordPlay 背景', '重新授权', '断开目录']) {
+  for (const label of ['自动定位壁纸目录', '直接选择壁纸目录', '每页 60 项', '用作 WordPlay 背景', '重新授权', '断开目录']) {
     assert.ok(html.includes(label), `missing control: ${label}`)
   }
 })
@@ -142,6 +151,33 @@ test('read-only directory picker is the first connect side effect', async () => 
   assert.deepEqual(picked, { mode: 'read', id: 'wordplay-wallpaper' })
   await pending
   assert.ok(f.entries.has('directory'))
+  f.manager.dispose()
+})
+
+test('automatic location resolves before saving and preserves the same read-only picker contract', async () => {
+  const target = directory()
+  let picked, located, f
+  f = await setup({
+    pickDirectory(options) { picked = options; assert.equal(f.calls.length, 0); const root = directory(); root.name = 'SteamLibrary'; return Promise.resolve(root) },
+    locateDirectory: async selected => { located = selected.name; return target },
+  })
+  f.calls.length = 0
+  const pending = f.elements.get('locate-empty').listeners.get('click')()
+  assert.deepEqual(picked, { mode: 'read', id: 'wordplay-wallpaper' })
+  await pending
+  assert.equal(located, 'SteamLibrary')
+  assert.equal(f.entries.get('directory'), target)
+  f.manager.dispose()
+})
+
+test('automatic location failure keeps existing folder and current wallpaper unchanged', async () => {
+  const oldDirectory = directory(); oldDirectory.name = 'old-library'
+  const oldCurrent = { title: '已有背景' }
+  const f = await setup({ values: { directory: oldDirectory, current: oldCurrent }, locateDirectory: async () => null })
+  await f.manager.connect('locate')
+  assert.equal(f.entries.get('directory'), oldDirectory)
+  assert.equal(f.entries.get('current'), oldCurrent)
+  assert.match(f.elements.get('error-text').textContent, /找不到|直接选择/)
   f.manager.dispose()
 })
 
@@ -246,7 +282,7 @@ test('rescan clears selection when its id disappears', async () => {
   f.manager.dispose()
 })
 
-test('apply saves decoded selection only, resets pause and broadcasts version one', async () => {
+test('apply reuses a successfully decoded preview, resets pause and broadcasts version one', async () => {
   const f = await setup({ values: { paused: true } })
   await f.manager.select(item())
   f.calls.length = 0
@@ -262,13 +298,36 @@ test('apply saves decoded selection only, resets pause and broadcasts version on
   assert.equal(f.entries.get('paused'), false)
   assert.equal(f.manager.state.current, saved)
   assert.equal(f.manager.state.paused, false)
-  assert.deepEqual(f.calls, [['decode'], ['commitSelection', saved], ['message', { type: 'WP_WALLPAPER_CHANGED', version: 1 }]])
+  assert.deepEqual(f.calls, [['commitSelection', saved], ['message', { type: 'WP_WALLPAPER_CHANGED', version: 1 }]])
+  f.manager.dispose()
+})
+
+test('apply stays unavailable until the selected preview finishes loading', async () => {
+  let resolvePreview
+  const f = await setup({ media: { loadMedia(host, record) {
+    return new Promise(resolve => { resolvePreview = () => {
+      const node = f.document.createElement(record.kind === 'video' ? 'video' : 'img')
+      host.append(node)
+      resolve({ node, dispose() { node.remove() } })
+    } })
+  } } })
+  const selection = f.manager.select(item())
+  assert.equal(f.elements.get('apply').disabled, true)
+  assert.equal(await f.manager.apply(), false)
+  assert.equal(f.entries.has('current'), false)
+  resolvePreview()
+  await selection
+  assert.equal(f.elements.get('apply').disabled, false)
+  assert.equal(await f.manager.apply(), true)
+  assert.equal(f.calls.filter(call => call[0] === 'decode').length, 0)
   f.manager.dispose()
 })
 
 test('decoder failure preserves old background and does not broadcast', async () => {
   const old = { title: '旧背景' }
-  const f = await setup({ values: { current: old }, decode: async () => { throw new Error('格式不受支持') } })
+  const f = await setup({ values: { current: old },
+    media: { async loadMedia() { throw new Error('预览解码失败') } },
+    decode: async () => { throw new Error('格式不受支持') } })
   await f.manager.select(item())
   const before = f.calls.filter(call => call[0] === 'message').length
   assert.equal(await f.manager.apply(), false)
@@ -278,28 +337,39 @@ test('decoder failure preserves old background and does not broadcast', async ()
   f.manager.dispose()
 })
 
-test('scene and web are inspectable with apply disabled', async () => {
+test('native scene packages stay inspectable while local Web projects can be applied', async () => {
   const f = await setup()
-  for (const kind of ['scene', 'web']) {
-    await f.manager.select({ id: kind, title: kind, kind, playable: false, reason: '仅支持图片和视频' })
-    assert.equal(f.manager.state.selected.kind, kind)
-    assert.equal(f.elements.get('apply').disabled, true)
-    assert.equal(await f.manager.apply(), false)
-  }
-  assert.equal(f.entries.has('current'), false)
+  await f.manager.select({ id: 'scene', title: 'scene', kind: 'scene', playable: false, reason: '需要 Wallpaper Engine' })
+  assert.equal(f.elements.get('apply').disabled, true)
+  assert.equal(await f.manager.apply(), false)
+  await f.manager.select(item('web', 'web'))
+  assert.equal(f.elements.get('preview-media').children[0].tagName, 'IFRAME')
+  assert.equal(await f.manager.apply(), true)
+  assert.equal(f.entries.get('current').version, 2)
+  assert.equal(f.entries.get('current').entryPath, 'web.html')
   f.manager.dispose()
 })
 
-test('image 32MiB and video 256MiB limits are checked before decoding', async () => {
+test('large image and video selections are not rejected by a plugin size gate', async () => {
   const f = await setup()
   for (const [kind, size] of [['image', 32 * 1024 * 1024 + 1], ['video', 256 * 1024 * 1024 + 1]]) {
     const selected = item(kind, kind)
     Object.defineProperty(selected.asset.file, 'size', { value: size })
     await f.manager.select(selected)
-    assert.equal(await f.manager.apply(), false)
+    assert.equal(await f.manager.apply(), true)
   }
-  assert.equal(f.calls.some(call => call[0] === 'decode'), false)
-  assert.equal(f.entries.has('current'), false)
+  assert.equal(f.calls.filter(call => call[0] === 'decode').length, 0)
+  assert.equal(f.entries.has('current'), true)
+  f.manager.dispose()
+})
+
+test('apply reports when no live WordPlay page confirms the wallpaper change', async () => {
+  const f = await setup({ runtime: { async sendMessage() { return { ok: true, verified: false } } } })
+  await f.manager.select(item())
+  assert.equal(await f.manager.apply(), true)
+  assert.equal(f.manager.state.notifyPending, true)
+  assert.match(f.elements.get('error-text').textContent, /未确认|刷新/)
+  assert.equal(f.entries.get('current').kind, 'image')
   f.manager.dispose()
 })
 
@@ -379,7 +449,7 @@ test('atomic clear failure preserves stored and displayed current and paused sta
 
 test('failed broadcast can retry without copying selected media again', async () => {
   let changes = 0
-  const f = await setup({ runtime: { async sendMessage(message) { if (message.type === 'WP_WALLPAPER_CHANGED' && ++changes === 1) throw new Error('后台暂未响应'); return { ok: true } } } })
+  const f = await setup({ runtime: { async sendMessage(message) { if (message.type === 'WP_WALLPAPER_CHANGED' && ++changes === 1) throw new Error('后台暂未响应'); return { ok: true, verified: true } } } })
   await f.manager.select(item())
   await f.manager.apply()
   assert.ok(f.entries.has('current'))

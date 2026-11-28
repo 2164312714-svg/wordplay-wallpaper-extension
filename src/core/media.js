@@ -1,15 +1,19 @@
 import { classifyMedia, safePath } from './path.js'
+import { loadWebWallpaper, validateWebSelection } from './web-wallpaper.js'
 
 export function validateSelection(value) {
-  return Boolean(value && value.version === 1 && typeof value.token === 'string' && value.token.length > 0 && value.token.length <= 100
-    && ['image', 'video'].includes(value.kind) && typeof value.title === 'string' && value.title.length <= 160
+  if (!value || typeof value.token !== 'string' || value.token.length === 0 || value.token.length > 100
+    || typeof value.title !== 'string' || value.title.length > 160) return false
+  if (value.version === 2 && value.kind === 'web') return validateWebSelection(value)
+  return Boolean(value.version === 1 && ['image', 'video'].includes(value.kind)
     && safePath(value.name) === value.name && !/[\\/]/.test(value.name) && classifyMedia(value.name) === value.kind
-    && value.blob instanceof Blob && value.blob.size > 0 && value.blob.size <= (value.kind === 'image' ? 32 : 256) * 1024 * 1024)
+    && value.blob instanceof Blob && Number.isSafeInteger(value.blob.size) && value.blob.size > 0)
 }
 
 export async function loadMedia(host, record, { signal } = {}) {
   if (!validateSelection(record)) throw new Error('壁纸文件有误，请选择有效的图片或视频。')
   signal?.throwIfAborted()
+  if (record.kind === 'web') return loadWebWallpaper(host, record, { signal })
   const node = host.ownerDocument.createElement(record.kind === 'video' ? 'video' : 'img')
   const url = URL.createObjectURL(record.blob)
   node.className = 'wallpaper-media'
@@ -33,8 +37,7 @@ export async function loadMedia(host, record, { signal } = {}) {
         clearTimeout(timer); node.removeEventListener(event, loaded); node.removeEventListener('error', failed); signal?.removeEventListener('abort', aborted)
         error ? reject(error) : resolve()
       }
-      const loaded = () => done(record.kind === 'image' && node.naturalWidth * node.naturalHeight > 64 * 1024 * 1024
-        ? new Error('图片分辨率过大，请缩小后重试。') : null)
+      const loaded = () => done(null)
       const failed = () => done(new Error('这张壁纸的格式或视频编码暂不受浏览器支持，请换一张。'))
       const aborted = () => done(signal.reason)
       const timer = setTimeout(failed, 15000)

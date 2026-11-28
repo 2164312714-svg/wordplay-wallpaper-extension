@@ -12,6 +12,10 @@ test('release ZIP has a closed public-file allowlist and reproducible hash outpu
   assert.ok(releaseFiles.includes('manifest.json'))
   assert.ok(releaseFiles.includes('README.md'))
   assert.ok(releaseFiles.includes('LICENSE'))
+  assert.ok(releaseFiles.includes('src/core/directory-discovery.js'))
+  assert.ok(releaseFiles.includes('src/core/web-wallpaper.js'))
+  assert.ok(releaseFiles.includes('web-content.html'))
+  assert.ok(releaseFiles.includes('src/web-content.js'))
   for (const file of releaseFiles) assert.ok(!/(?:\.env|tests\/|output\/|node_modules|\.git\/)/.test(file))
 })
 

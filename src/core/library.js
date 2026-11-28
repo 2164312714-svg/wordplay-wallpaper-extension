@@ -2,7 +2,7 @@ import { classifyMedia, safePath } from './path.js'
 
 const MiB = 1024 * 1024
 const projectLimit = MiB
-const limits = { image: 32 * MiB, video: 256 * MiB }
+const webResource = /\.(?:html?|css|m?js|json|png|jpe?g|gif|webp|bmp|avif|apng|ico|svg|woff2?|ttf|otf|mp4|webm|m4v|ogv|mov)$/i
 
 function checkAbort(signal) {
   if (signal?.aborted) throw signal.reason ?? new DOMException('操作已取消', 'AbortError')
@@ -53,10 +53,10 @@ export function parseProject(text, prefix = '') {
   }
 }
 
-function fileReason(file, limit) {
+function fileReason(file, limit = null) {
   if (!file || !Number.isSafeInteger(file.size) || file.size < 0) return '文件缺失或大小无效'
   if (file.size === 0) return '文件为空'
-  if (file.size > limit) return `文件超过 ${limit / MiB} MiB 上限`
+  if (limit !== null && file.size > limit) return `文件超过 ${limit / MiB} MiB 上限`
   return ''
 }
 
@@ -64,7 +64,7 @@ function mediaReason(record, kind, duplicates) {
   if (!record) return '找不到项目媒体文件'
   if (duplicates.has(safePath(record.path).toLowerCase())) return '文件路径重复'
   if (classifyMedia(record.path) !== kind) return '媒体扩展名与项目类型不匹配'
-  return fileReason(record.file, limits[kind])
+  return fileReason(record.file)
 }
 
 export async function scanRecords(records, { signal } = {}) {
@@ -116,8 +116,20 @@ export async function scanRecords(records, { signal } = {}) {
         }
         warnings.push(`${path}：预览图片缺失或无效`)
       }
-      if (item.kind === 'scene') item.reason = '场景壁纸需要专用引擎，此扩展仅播放本地图片或视频'
-      else if (item.kind === 'web') item.reason = '网页壁纸含可执行内容，此扩展仅播放本地图片或视频'
+      if (item.kind === 'scene') item.reason = 'scene.pkg 是 Wallpaper Engine 原生场景包；此处可显示预览，但由 Wallpaper Engine 渲染播放'
+      else if (item.kind === 'web') {
+        const projectRoot = folder(path).toLowerCase()
+        item.webFiles = [...files.values()]
+          .filter(entry => entry.path.toLowerCase().startsWith(projectRoot)
+            && entry.path.toLowerCase() !== path.toLowerCase() && webResource.test(entry.path))
+          .map(({ path: assetPath, record: assetRecord }) => ({ path: assetPath, file: assetRecord.file }))
+        const entry = metadata.assetPath && item.webFiles.find(file => file.path.toLowerCase() === metadata.assetPath.toLowerCase())
+        item.asset = entry
+        if (!metadata.assetPath || !/\.html?$/i.test(metadata.assetPath)) item.reason = '网页壁纸需要项目目录内的 HTML 入口文件'
+        else item.reason = fileReason(entry?.file) || (!entry ? '找不到网页壁纸的本地入口文件' : '')
+        if (!item.reason && duplicates.has(metadata.assetPath.toLowerCase())) item.reason = '网页壁纸入口路径重复'
+        if (!item.reason) item.notice = '网页壁纸仅使用本地资源；在线服务、模块脚本和部分浏览器 API 不可用。'
+      }
       else if (item.kind === 'unsupported') item.reason = '项目类型不受支持'
       else item.reason = mediaReason(item.asset, item.kind, duplicates)
       item.playable = !item.reason

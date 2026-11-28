@@ -64,7 +64,7 @@ export async function getValue(key) {
 export async function putValue(key, value) {
   checkKey(key)
   if (key === 'current' && !validateSelection(value)) {
-    throw new TypeError('当前壁纸应为有效的 version:1 本地图片或视频 Blob 记录')
+    throw new TypeError('当前壁纸应为有效的本地图片、视频或网页项目记录')
   }
   return transact(key, 'readwrite', store => store.put(value, key))
 }
@@ -74,7 +74,7 @@ export async function deleteValue(key) {
 }
 
 export async function commitSelection(value) {
-  if (!validateSelection(value)) throw new TypeError('请选择有效的图片或视频壁纸')
+  if (!validateSelection(value)) throw new TypeError('请选择有效的图片、视频或网页壁纸')
   return transact('current', 'readwrite', store => {
     const request = store.put(value, 'current')
     store.put(false, 'paused')

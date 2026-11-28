@@ -12,6 +12,7 @@ from playwright.sync_api import sync_playwright, expect
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--out', type=Path, default=Path('output/browser'))
 parser.add_argument('--headed', action='store_true')
+parser.add_argument('--web-only', action='store_true', help='stop after the local Web wallpaper apply regression')
 args = parser.parse_args()
 args.out.mkdir(parents=True, exist_ok=True)
 root = Path(__file__).resolve().parents[1]
@@ -32,7 +33,11 @@ def launch(p):
         args=[f'--disable-extensions-except={root}', f'--load-extension={root}'], viewport={'width': 1280, 'height': 800}, locale='zh-CN')
     def observe(page):
         page.on('pageerror', lambda error: errors.append(str(error)))
-        page.on('console', lambda msg: errors.append(msg.text) if msg.type == 'error' else None)
+        def on_console(msg):
+            if msg.type != 'error': return
+            if 'example.invalid' in msg.text and 'Content Security Policy' in msg.text: return
+            errors.append(msg.text); print('CONSOLE ERROR', msg.text, flush=True)
+        page.on('console', on_console)
     for page in context.pages: observe(page)
     context.on('page', observe)
     context.route('http://127.0.0.1:3147/**', lambda route: route.fulfill(content_type='text/html', body='''<!doctype html><html data-edition="new"><head><title>Fixture</title></head><body data-site-appearance="true"><main id="__nuxt"><div class="layout-shell has-sidebar"><section class="app-content"><h1>WordPlay synthetic page</h1><a data-wp-wallpaper-open href="https://github.com/2164312714-svg/wordplay-wallpaper-extension/releases/latest" target="_blank">打开插件</a><div id="game" class="voyage-game">Script</div></section></div></main></body></html>'''))
@@ -51,6 +56,7 @@ def seed(manager, kind, token):
       await putValue('paused',false);
       const response=await chrome.runtime.sendMessage({type:'WP_WALLPAPER_CHANGED',version:1});
       if(!response?.ok)throw Error('broadcast failed');
+      return response;
     }''', {'kind': kind, 'token': token, 'payload': payloads[kind]})
 
 def player(page):
@@ -65,7 +71,7 @@ with sync_playwright() as p:
     manager.evaluate('''async ({image,video})=>{
       const root=await navigator.storage.getDirectory();
       const directory=await root.getDirectoryHandle('431960',{create:true});
-      async function write(name,data){const h=await directory.getFileHandle(name,{create:true});const stream=await h.createWritable();await stream.write(data);await stream.close();}
+      async function write(name,data){const parts=name.split('/');let parent=directory;for(const part of parts.slice(0,-1))parent=await parent.getDirectoryHandle(part,{create:true});const h=await parent.getFileHandle(parts.at(-1),{create:true});const stream=await h.createWritable();await stream.write(data);await stream.close();}
       await write('art.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
       await write('loop.webm',Uint8Array.from(atob(video),c=>c.charCodeAt(0)));
       for(let i=0;i<61;i++)await write(`photo-${String(i).padStart(2,'0')}.png`,Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
@@ -73,9 +79,14 @@ with sync_playwright() as p:
       for(const kind of ['scene','web']){
         const sub=await directory.getDirectoryHandle(kind,{create:true});
         const h=await sub.getFileHandle('project.json',{create:true});const stream=await h.createWritable();
-        await stream.write(JSON.stringify({title:'Unsupported '+kind,type:kind,file:kind==='scene'?'scene.pkg':'index.html'}));await stream.close();
+        await stream.write(JSON.stringify({title:'Synthetic '+kind,type:kind,file:kind==='scene'?'scene.pkg':'index.html',preview:kind==='scene'?'preview.png':undefined}));await stream.close();
+        if(kind==='web'){
+          await write('web/index.html','<!doctype html><html><head><link rel="stylesheet" href="theme.css"></head><body><img id="local" src="local.png"><img id="remote" src="https://example.invalid/never.png"><script>fetch("https://example.invalid/never").catch(()=>document.documentElement.dataset.fetchBlocked="yes");document.documentElement.dataset.origin=location.origin</script><script src="local.js"></script></body></html>');
+          await write('web/theme.css','body{background-image:url("local.png")}');
+          await write('web/local.js','document.body.dataset.localScript="loaded"');
+          await write('web/local.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
+        }else await write('scene/preview.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
       }
-      await write('index.html','<script>fetch("https://example.invalid/never")</script>');
       window.__testWallpaperDirectory=directory;
       window.showDirectoryPicker=()=>new Promise(resolve=>setTimeout(()=>resolve(window.__testWallpaperDirectory),250));
     }''', payloads)
@@ -91,32 +102,79 @@ with sync_playwright() as p:
     expect(manager.locator('.media-item')).to_have_count(1)
     manager.locator('.media-item').click()
     expect(manager.locator('#preview-media img')).to_be_visible()
+    # Apply through the manager after the real site bridge is already mounted.
+    # This catches the regression where the saved selection looks successful in
+    # the manager but never becomes visible on the website.
+    site = context.new_page()
+    site.goto('http://127.0.0.1:3147/scripts', wait_until='networkidle')
+    expect(site.locator('html')).to_have_attribute('data-wp-wallpaper-installed', '1')
     manager.locator('#apply').click()
     expect(manager.locator('#current-title')).to_have_text('art.png')
-    manager.locator('#search').fill('Unsupported')
-    expect(manager.locator('.media-item')).to_have_count(2)
-    manager.locator('.media-item').first.click()
+    expect(player(site).locator('img')).to_be_visible()
+    site.screenshot(path=args.out / 'image-background.png')
+    record('live manager apply was confirmed by the open WordPlay page and rendered the image')
+    manager.locator('#search').fill('Synthetic web')
+    expect(manager.locator('.media-item')).to_have_count(1)
+    manager.locator('.media-item').click()
+    expect(manager.locator('#apply')).to_be_enabled()
+    sandbox_preview = manager.frame_locator('#preview-media iframe')
+    web_preview = sandbox_preview.frame_locator('iframe')
+    expect(web_preview.locator('#local')).to_be_visible()
+    expect(web_preview.locator('body')).to_have_attribute('data-local-script', 'loaded')
+    expect(web_preview.locator('html')).to_have_attribute('data-fetch-blocked', 'yes')
+    assert manager.locator('#preview-media iframe').get_attribute('sandbox') == 'allow-scripts'
+    assert sandbox_preview.locator('iframe').get_attribute('sandbox') == 'allow-scripts'
+    assert web_preview.locator('html').evaluate('''()=>{try{void parent.document;return false}catch{return true}}''')
+    assert web_preview.locator('html').evaluate("()=>typeof globalThis.chrome==='undefined'||typeof globalThis.chrome.runtime==='undefined'")
+    assert web_preview.locator('#local').evaluate('(img)=>img.naturalWidth') > 0
+    manager.locator('#apply').click()
+    expect(manager.locator('#current-title')).to_have_text('Synthetic web')
+    site_web = player(site).frame_locator('iframe').frame_locator('iframe')
+    expect(site_web.locator('#local')).to_be_visible()
+    expect(site_web.locator('html')).to_have_attribute('data-fetch-blocked', 'yes')
+    record('local Web wallpaper preview and apply ran in an opaque sandbox; external fetch was blocked')
+    if args.web_only:
+        context.close()
+        assert not [url for url in network if not url.startswith('http://127.0.0.1:3147/')], network
+        assert not [url for url in network if 'example.invalid' in url], network
+        assert not errors, errors
+        summary = {'passed':len(results),'checks':results,'errors':errors,'http_requests':network,
+            'scope':'Real Chromium MV3 Web wallpaper preview and live apply; synthetic files and OPFS only'}
+        (args.out / 'verification.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')
+        print(json.dumps(summary,ensure_ascii=False,indent=2))
+        raise SystemExit(0)
+    manager.locator('#search').fill('Synthetic scene')
+    manager.locator('.media-item').click()
+    expect(manager.locator('#preview-media img')).to_be_visible()
     expect(manager.locator('#apply')).to_be_disabled()
     manager.locator('#search').fill('empty.png')
     manager.locator('.media-item').click()
     expect(manager.locator('#apply')).to_be_disabled()
     manager.locator('#search').fill('')
-    record('manager restored library, paginated 60/6, searched, previewed and applied image; unsupported/empty disabled')
+    record('manager paginated 60/6, searched, previewed media and kept empty/native scene items non-playable')
     record('extension loaded and real OPFS directory handle persisted')
-    site = context.new_page()
-    site.goto('http://127.0.0.1:3147/scripts', wait_until='networkidle')
-    expect(site.locator('html')).to_have_attribute('data-wp-wallpaper-installed', '1')
-    seed(manager, 'image', 'image-1')
     expect(site.locator('body')).to_have_attribute('data-wp-extension-background', '1')
-    expect(player(site).locator('img')).to_be_visible()
-    site.screenshot(path=args.out / 'image-background.png')
-    record('real content script and extension frame decoded local image')
+    expect(player(site).locator('iframe')).to_be_visible()
+    record('real content script and extension frame decoded sandboxed Web wallpaper')
+    site.bring_to_front()
     site.reload(wait_until='networkidle')
-    expect(player(site).locator('img')).to_be_visible()
+    site.bring_to_front()
+    restored_local = player(site).frame_locator('iframe').frame_locator('iframe').locator('#local')
+    expect(restored_local).to_have_count(1)
+    assert restored_local.evaluate('(img)=>img.naturalWidth') > 0
+    expect(site.locator('html')).to_have_attribute('data-wp-wallpaper-state', 'active')
     record('refresh restored wallpaper without manager reapplication')
-    seed(manager, 'video', 'video-1')
+    manager.locator('#search').fill('loop.webm')
+    expect(manager.locator('.media-item')).to_have_count(1)
+    manager.locator('.media-item').click()
+    expect(manager.locator('#preview-media video')).to_be_visible()
+    expect(manager.locator('#preview-placeholder')).to_be_hidden()
+    expect(manager.locator('#apply')).to_be_enabled()
+    manager.locator('#apply').click()
+    site.bring_to_front()
+    expect(manager.locator('#current-title')).to_have_text('loop.webm')
     video = player(site).locator('video')
-    expect(video).to_be_visible()
+    expect(video).to_be_visible(timeout=20000)
     expect(video).to_have_js_property('muted', True)
     video.evaluate('(v)=>new Promise((resolve,reject)=>{let n=0;const timer=setInterval(()=>{if(v.currentTime>0&&!v.paused){clearInterval(timer);resolve(true)}else if(++n>100){clearInterval(timer);reject(Error("not playing"))}},50)})')
     record('muted looping video played from extension IndexedDB')
@@ -195,6 +253,7 @@ with sync_playwright() as p:
     context.close()
 
 assert not [url for url in network if not url.startswith('http://127.0.0.1:3147/')], network
+assert not [url for url in network if 'example.invalid' in url], network
 assert not errors, errors
 summary = {'passed':len(results),'checks':results,'errors':errors,'http_requests':network,'scope':'Real Chromium MV3, synthetic media and OPFS; not physical device/real Steam or OS picker proof'}
 (args.out / 'verification.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')

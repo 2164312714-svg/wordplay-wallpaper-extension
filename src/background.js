@@ -12,8 +12,15 @@ async function openManager() {
 }
 
 async function broadcast() {
+  const [record, paused] = await Promise.all([getValue('current'), getValue('paused')])
+  const expectedActive = validateSelection(record) && !paused
   const tabs = await chrome.tabs.query({ url: chrome.runtime.getManifest().host_permissions })
-  await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, { type: 'WP_WALLPAPER_REFRESH', version: 1 }).catch(() => {})))
+  const requestId = crypto.randomUUID()
+  const replies = await Promise.all(tabs.map(tab => chrome.tabs.sendMessage(tab.id, {
+    type: 'WP_WALLPAPER_REFRESH', version: 1, requestId, expectedActive, expectedToken: expectedActive ? record.token : '',
+  }).catch(() => null)))
+  return { ok: true, targets: tabs.length, delivered: replies.filter(reply => reply?.received).length,
+    verified: replies.some(reply => reply?.applied === true) }
 }
 
 chrome.action.onClicked.addListener(() => { void openManager().catch(() => {}) })
@@ -22,8 +29,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!permittedMessage(message, sender, chrome.runtime.id)) return false
   void (async () => {
     if (message.type === 'WP_WALLPAPER_OPEN') await openManager()
-    if (message.type === 'WP_WALLPAPER_PAUSE') { await putValue('paused', true); await broadcast() }
-    if (message.type === 'WP_WALLPAPER_CHANGED') await broadcast()
+    if (message.type === 'WP_WALLPAPER_PAUSE') { await putValue('paused', true); return await broadcast() }
+    if (message.type === 'WP_WALLPAPER_CHANGED') return await broadcast()
     if (message.type === 'WP_WALLPAPER_GET') {
       const [record, paused] = await Promise.all([getValue('current'), getValue('paused')])
       return { ok: true, active: validateSelection(record) && !paused, title: validateSelection(record) ? record.title : '' }

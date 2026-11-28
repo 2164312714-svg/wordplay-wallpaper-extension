@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { classifyMedia, safePath } from '../src/core/path.js'
 import { collectDirectory, parseProject, scanRecords, selectPage } from '../src/core/library.js'
+import { validateSelection } from '../src/core/media.js'
 import { deleteValue, getValue, putValue } from '../src/core/storage.js'
 
 const MiB = 1024 * 1024
@@ -81,6 +82,30 @@ test('classifyMedia rejects unsafe paths, scripts, SVG and disguised extensions'
   }
 })
 
+test('selection validation keeps supported image and video files free of extension size caps', () => {
+  for (const [kind, name, size] of [['image', 'large.png', 400 * MiB], ['video', 'large.mp4', 3 * 1024 * MiB]]) {
+    const blob = new Blob(['x'])
+    Object.defineProperty(blob, 'size', { value: size })
+    assert.equal(validateSelection({ version: 1, token: 'large', title: 'Large', kind, name, blob }), true)
+  }
+})
+
+test('selection validation accepts only bounded, safe local Web project records', () => {
+  const valid = { version: 2, token: 'web', title: 'Web', kind: 'web', entryPath: 'wallpaper/index.html', files: [
+    { path: 'wallpaper/index.html', blob: new Blob(['<main>ok</main>'], { type: 'text/html' }) },
+    { path: 'wallpaper/assets/theme.css', blob: new Blob(['body{}'], { type: 'text/css' }) },
+  ] }
+  assert.equal(validateSelection(valid), true)
+  for (const value of [
+    { ...valid, entryPath: '../index.html' },
+    { ...valid, entryPath: 'wallpaper/missing.html' },
+    { ...valid, files: [...valid.files, valid.files[0]] },
+    { ...valid, files: [{ path: 'wallpaper/index.html', blob: {} }] },
+    { ...valid, files: [] },
+    { ...valid, files: Array(20001).fill(valid.files[0]) },
+  ]) assert.equal(validateSelection(value), false)
+})
+
 test('parseProject supports root projects, optional preview and normalized types', () => {
   assert.deepEqual(parseProject(JSON.stringify({ title: '  海边  ', type: 'Video', file: 'clips\\sea.mp4', preview: 'cover.jpg' }), ''), {
     title: '海边', kind: 'video', assetPath: 'clips/sea.mp4', previewPath: 'cover.jpg',
@@ -124,13 +149,22 @@ test('scanRecords scans root and nested projects, suppressing all project descen
   assert.equal(root.items[0].reason, '')
 })
 
-test('scene, web, unknown and mismatched projects never fall back to playable media', async () => {
+test('web projects require a local HTML entry while scene and mismatched projects stay view-only', async () => {
   for (const [type, file] of [['scene', 'a.png'], ['web', 'a.png'], ['application', 'a.mp4'], ['image', 'a.mp4'], ['video', 'a.png']]) {
     const { items } = await scanRecords([project('demo/project.json', { title: type, type, file }), record(`demo/${file}`), record('demo/extra.jpg')])
     assert.equal(items.length, 1)
     assert.equal(items[0].playable, false)
     assert.ok(items[0].reason.length > 0)
   }
+  const missing = await scanRecords([project('demo/project.json', { type: 'web', file: 'missing.html' })])
+  assert.equal(missing.items[0].playable, false)
+  const { items } = await scanRecords([project('demo/project.json', { title: 'Web scene', type: 'web', file: 'index.html' }),
+    record('demo/index.html', '<main>offline wallpaper</main>'), record('demo/theme.css', 'body{color:white}'), record('demo/preview.jpg')])
+  assert.equal(items[0].kind, 'web')
+  assert.equal(items[0].playable, true)
+  assert.equal(items[0].asset.path, 'demo/index.html')
+  assert.deepEqual(items[0].webFiles.map(({ path }) => path), ['demo/index.html', 'demo/theme.css', 'demo/preview.jpg'])
+  assert.equal(items[0].preview.path, 'demo/preview.jpg')
 })
 
 test('broken projects remain visible and keep their descendants out of standalone results', async () => {
@@ -144,19 +178,19 @@ test('broken projects remain visible and keep their descendants out of standalon
   }
 })
 
-test('scanRecords validates empty files and image/video size boundaries without reading media', async () => {
+test('scanRecords validates empty files without imposing image/video byte ceilings', async () => {
   const records = [['empty.png', 0], ['max.png', 32 * MiB], ['large.png', 32 * MiB + 1],
     ['max.mp4', 256 * MiB], ['large.mp4', 256 * MiB + 1]].map(([path, size]) => ({
     path, file: { name: path, size, text() { throw Error('media content must stay unread') } },
   }))
   const { items } = await scanRecords(records)
-  assert.deepEqual(records.map(record => items.find(item => item.id === record.path).playable), [false, true, false, true, false])
+  assert.deepEqual(records.map(record => items.find(item => item.id === record.path).playable), [false, true, true, true, true])
   for (const item of items.filter(item => !item.playable)) assert.ok(item.reason)
 })
 
-test('scanRecords validates project assets and uses only small image previews', async () => {
+test('scanRecords validates project assets and accepts large previews', async () => {
   const metadata = project('demo/project.json', { type: 'image', file: 'a.png', preview: 'cover.png' })
-  for (const size of [0, 32 * MiB + 1]) {
+  for (const size of [0]) {
     const { items } = await scanRecords([metadata, { path: 'demo/a.png', file: { size } }])
     assert.equal(items[0].playable, false)
     assert.ok(items[0].reason)
@@ -166,12 +200,14 @@ test('scanRecords validates project assets and uses only small image previews', 
   assert.ok(missing.items[0].reason)
   const valid = await scanRecords([metadata, record('demo/a.png'), record('demo/cover.png')])
   assert.equal(valid.items[0].preview.path, 'demo/cover.png')
-  for (const preview of [record('demo/cover.png', ''), { path: 'demo/cover.png', file: { size: 32 * MiB + 1 } }]) {
+  for (const preview of [record('demo/cover.png', '')]) {
     const { items, warnings } = await scanRecords([metadata, record('demo/a.png'), preview])
     assert.equal(items[0].playable, true)
     assert.equal(items[0].preview, undefined)
     assert.ok(warnings.length)
   }
+  const largePreview = await scanRecords([metadata, record('demo/a.png'), { path: 'demo/cover.png', file: { size: 100 * MiB } }])
+  assert.ok(largePreview.items[0].preview)
   const videoPreview = await scanRecords([project('demo/project.json', { type: 'image', file: 'a.png', preview: 'v.mp4' }), record('demo/a.png'), record('demo/v.mp4')])
   assert.equal(videoPreview.items[0].preview, undefined)
 })
@@ -321,6 +357,9 @@ test('storage validates versioned current Blob records before opening a database
   // No fake IndexedDB: main's browser tests exercise native transactions and handles.
   if (!globalThis.indexedDB) {
     await assert.rejects(putValue('current', current), /IndexedDB/)
+    const large = new Blob(['x'])
+    Object.defineProperty(large, 'size', { value: 300 * MiB })
+    await assert.rejects(putValue('current', { ...current, blob: large }), /IndexedDB/)
     await assert.rejects(getValue('directory'), /IndexedDB/)
     await assert.rejects(deleteValue('paused'), /IndexedDB/)
   }

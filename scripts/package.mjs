@@ -4,11 +4,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 
 export const releaseFiles = [
-  'manifest.json', 'manager.html', 'player.html', 'README.md', 'LICENSE', 'CHANGELOG.md',
+  'manifest.json', 'manager.html', 'player.html', 'web-sandbox.html', 'web-content.html', 'README.md', 'LICENSE', 'CHANGELOG.md',
   'icons/16.png', 'icons/32.png', 'icons/48.png', 'icons/128.png',
   'src/manager.js', 'src/manager.css', 'src/background.js', 'src/content.js', 'src/content.css',
-  'src/player.js', 'src/player.css', 'src/core/path.js', 'src/core/library.js',
-  'src/core/storage.js', 'src/core/policy.js', 'src/core/media.js',
+  'src/player.js', 'src/player.css', 'src/web-sandbox.js', 'src/web-content.js', 'src/core/path.js', 'src/core/library.js',
+  'src/core/storage.js', 'src/core/policy.js', 'src/core/media.js', 'src/core/web-wallpaper.js', 'src/core/directory-discovery.js',
 ].sort()
 
 function crc32(data) {
