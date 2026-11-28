@@ -3,8 +3,10 @@
 body[data-wp-extension-background="1"]{isolation:isolate}
 body[data-wp-extension-background="1"]>.wp-wallpaper-host{display:none!important}
 body[data-wp-extension-background="1"]::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 24%,transparent)!important}
-html[data-edition] body[data-wp-extension-background="1"][data-site-appearance] .layout-shell.has-sidebar{background:transparent}
-html[data-edition] body[data-wp-extension-background="1"][data-site-appearance] .layout-shell.has-sidebar>.app-content{background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 62%,transparent)}
-html[data-edition] body[data-wp-extension-background="1"][data-site-appearance] .voyage-game:not(.has-script-background){background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 70%,transparent)}
-html[data-edition] body[data-wp-extension-background="1"][data-material=matte][data-site-appearance] .layout-shell.has-sidebar>.app-content,html[data-edition] body[data-wp-extension-background="1"][data-material=matte][data-site-appearance] .voyage-game:not(.has-script-background){background:var(--dp-canvas,#eef1f8)}
-@media(prefers-reduced-transparency:reduce),(prefers-contrast:more),(forced-colors:active){html[data-edition] body[data-wp-extension-background="1"]:not([data-material=glass])[data-site-appearance] .layout-shell.has-sidebar>.app-content,html[data-edition] body[data-wp-extension-background="1"]:not([data-material=glass])[data-site-appearance] .voyage-game:not(.has-script-background){background:var(--dp-canvas,#eef1f8)}}
+body[data-wp-extension-background="1"] .layout-shell.has-sidebar{background:transparent!important}
+body[data-wp-extension-background="1"] .layout-shell.has-sidebar>.app-content{background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 62%,transparent)!important}
+body[data-wp-extension-background="1"] .voyage-game:not(.has-script-background){background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 70%,transparent)!important}
+body[data-wp-extension-background="1"][data-material=matte] .layout-shell.has-sidebar>.app-content{background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 84%,transparent)!important}
+body[data-wp-extension-background="1"][data-material=matte] .voyage-game:not(.has-script-background){background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 88%,transparent)!important}
+@media(prefers-reduced-transparency:reduce),(prefers-contrast:more){body[data-wp-extension-background="1"] .layout-shell.has-sidebar>.app-content{background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 92%,transparent)!important}body[data-wp-extension-background="1"] .voyage-game:not(.has-script-background){background:color-mix(in srgb,var(--dp-canvas,#eef1f8) 94%,transparent)!important}}
+@media(forced-colors:active){body[data-wp-extension-background="1"] .layout-shell.has-sidebar>.app-content,body[data-wp-extension-background="1"] .voyage-game:not(.has-script-background){background:Canvas!important}}

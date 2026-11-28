@@ -155,7 +155,7 @@ export async function scanRecords(records, { signal } = {}) {
   return { items, warnings }
 }
 
-export async function collectDirectory(handle, { signal, maxFiles = 20000, maxDepth = 10 } = {}) {
+export async function collectDirectory(handle, { signal, maxFiles = 20000, maxDepth = 10, onDepthLimit } = {}) {
   checkAbort(signal)
   if (!handle || handle.kind !== 'directory' || typeof handle.values !== 'function') throw new TypeError('请选择目录句柄')
   if (!Number.isSafeInteger(maxFiles) || maxFiles < 0 || maxFiles > 20000
@@ -184,7 +184,7 @@ export async function collectDirectory(handle, { signal, maxFiles = 20000, maxDe
         const path = `${prefix}${name}`
         if (!safePath(path)) throw new TypeError('文件路径不安全或超过 4096 字符')
         if (child.kind === 'directory') {
-          if (depth >= maxDepth) throw new RangeError(`目录深度超过 ${maxDepth} 层上限：${path}`)
+          if (depth >= maxDepth) { onDepthLimit?.(path); continue }
           await visit(child, `${path}/`, depth + 1)
         } else {
           if (records.length >= maxFiles) throw new RangeError(`目录文件数量超过 ${maxFiles} 个上限`)

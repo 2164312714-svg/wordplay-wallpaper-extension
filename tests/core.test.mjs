@@ -279,11 +279,13 @@ test('collectDirectory includes root and nested files with reusable handles', as
   assert.ok(records[0].file instanceof File)
 })
 
-test('collectDirectory enforces file count and depth boundaries', async () => {
+test('collectDirectory skips only over-deep subdirectories and continues collecting siblings', async () => {
   const root = directory('root', [fileHandle('a.png'), directory('sub', [fileHandle('b.png'), directory('deep', [fileHandle('c.png')])])])
   assert.deepEqual((await collectDirectory(directory('root', [fileHandle('a.png')]), { maxDepth: 0 })).map(entry => entry.path), ['a.png'])
-  await assert.rejects(collectDirectory(root, { maxDepth: 0 }), { name: 'RangeError', message: /深度/ })
-  await assert.rejects(collectDirectory(root, { maxDepth: 1 }), { name: 'RangeError', message: /深度/ })
+  const skipped = []
+  const records = await collectDirectory(root, { maxDepth: 1, onDepthLimit: path => skipped.push(path) })
+  assert.deepEqual(records.map(entry => entry.path), ['a.png', 'sub/b.png'])
+  assert.deepEqual(skipped, ['sub/deep'])
   assert.equal((await collectDirectory(root, { maxFiles: 3 })).length, 3)
   await assert.rejects(collectDirectory(root, { maxFiles: 2 }), RangeError)
   assert.deepEqual(await collectDirectory(directory('empty'), { maxFiles: 0 }), [])
@@ -447,5 +449,10 @@ test('collectDirectory applies default hard limits of 20000 files and 10 nested 
   let nested = directory('d10', [fileHandle('a.png')])
   for (let depth = 9; depth >= 1; depth--) nested = directory(`d${depth}`, [nested])
   assert.equal((await collectDirectory(directory('root', [nested]))).length, 1)
-  await assert.rejects(collectDirectory(directory('root', [directory('extra', [nested])])), { name: 'RangeError', message: /深度/ })
+  const skipped = []
+  const overDeep = await collectDirectory(directory('root', [fileHandle('sibling.png'), directory('extra', [nested])]), {
+    onDepthLimit: path => skipped.push(path),
+  })
+  assert.deepEqual(overDeep.map(entry => entry.path), ['sibling.png'])
+  assert.deepEqual(skipped, ['extra/d1/d2/d3/d4/d5/d6/d7/d8/d9/d10'])
 })

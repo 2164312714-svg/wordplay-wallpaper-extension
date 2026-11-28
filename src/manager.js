@@ -9,7 +9,7 @@ export function createManager({ document: doc, storage, library, path, media, ru
     'selection-meta', 'selection-reason', 'apply', 'pause', 'clear-current', 'current-title', 'current-status', 'error',
     'error-text', 'retry', 'retry-notify', 'dismiss-error', 'notice']
   const ui = Object.fromEntries(ids.map(id => [id, doc.getElementById(id)]))
-  const state = { directory: null, permission: 'prompt', items: [], warnings: [], selected: null, current: null,
+  const state = { directory: null, permission: 'prompt', items: [], warnings: [], skippedDirectories: [], selected: null, current: null,
     paused: false, scanning: false, connectionPhase: null, applying: false, busy: false, previewLoading: false,
     search: '', kind: 'all', page: 1, notifyPending: false, restoring: true }
   let scanController, previewController, applyController, preview, previewedItem, disposed = false, directoryRevision = 0, selectionRevision = 0
@@ -74,8 +74,15 @@ export function createManager({ document: doc, storage, library, path, media, ru
     ui['clear-current'].disabled = !current || state.busy || state.applying || state.restoring
     show('scan-status', state.scanning)
     text('item-count', String(state.items.length))
-    show('warnings', state.warnings.length > 0)
-    text('warnings', state.warnings.length ? `${state.warnings.length} 个文件未读取，其他壁纸可继续使用。` : '')
+    const warningSummary = []
+    if (state.warnings.length) warningSummary.push(`${state.warnings.length} 个文件或项目存在读取提示`)
+    if (state.skippedDirectories.length) {
+      const firstSkipped = state.skippedDirectories[0]
+      const shownPath = firstSkipped.length > 90 ? `${firstSkipped.slice(0, 87)}…` : firstSkipped
+      warningSummary.push(`已跳过 ${state.skippedDirectories.length} 个过深目录（如 ${shownPath}）`)
+    }
+    show('warnings', warningSummary.length > 0)
+    text('warnings', warningSummary.length ? `${warningSummary.join('；')}，其他壁纸可继续使用。` : '')
     show('retry-notify', state.notifyPending)
   }
   function renderGrid() {
@@ -115,11 +122,13 @@ export function createManager({ document: doc, storage, library, path, media, ru
     const handle = state.directory
     state.scanning = true; clearError(); renderStatus(); renderGrid()
     try {
-      const records = await library.collectDirectory(handle, { signal: controller.signal })
+      const skippedDirectories = []
+      const records = await library.collectDirectory(handle, { signal: controller.signal,
+        onDepthLimit: path => skippedDirectories.push(path) })
       if (controller.signal.aborted || state.directory !== handle) return
       const result = await library.scanRecords(records, { signal: controller.signal })
       if (controller.signal.aborted || disposed || state.directory !== handle) return
-      state.items = result.items; state.warnings = result.warnings || []; state.page = 1
+      state.items = result.items; state.warnings = result.warnings || []; state.skippedDirectories = skippedDirectories; state.page = 1
       if (state.selected) {
         const refreshed = state.items.find(item => item.id === state.selected.id)
         if (refreshed) void select(refreshed)
@@ -149,14 +158,14 @@ export function createManager({ document: doc, storage, library, path, media, ru
         handle = await directoryDiscovery.locateWallpaperDirectory(handle)
         if (!handle) {
           state.connectionPhase = null
-          fail(new Error('在所选目录中没有找到 steamapps/workshop/content/431960。请选择 Steam 库文件夹，或直接选择 431960 壁纸目录。'), () => connect('locate'))
+          fail(new Error('没有在所选位置找到壁纸目录。请选 Steam 库 / Workshop / content 文件夹，或直接选择某个壁纸文件夹。'), () => connect('locate'))
           return false
         }
       }
       state.connectionPhase = 'saving'; renderStatus()
       await storage.putValue('directory', handle)
       if (disposed || revision !== directoryRevision) return
-      scanController?.abort(); releasePreview(); state.selected = null; state.items = []; state.warnings = []
+      scanController?.abort(); releasePreview(); state.selected = null; state.items = []; state.warnings = []; state.skippedDirectories = []
       state.directory = handle; state.permission = 'granted'; state.connectionPhase = null; state.search = ''; state.kind = 'all'; state.page = 1
       ui.search.value = ''; ui['kind-filter'].value = 'all'; renderSelection(); await rescan()
     } catch (error) {
@@ -188,7 +197,7 @@ export function createManager({ document: doc, storage, library, path, media, ru
     ++directoryRevision; scanController?.abort(); state.scanning = false; state.connectionPhase = null; state.busy = true; renderStatus()
     try {
       await storage.deleteValue('directory')
-      state.directory = null; state.permission = 'prompt'; state.items = []; state.warnings = []; state.selected = null
+      state.directory = null; state.permission = 'prompt'; state.items = []; state.warnings = []; state.skippedDirectories = []; state.selected = null
       releasePreview(); renderSelection(); clearError(); announce('目录已断开。当前背景仍保留在本机。')
     } catch (error) { fail(error, disconnect) }
     finally { state.busy = false; renderStatus(); renderGrid() }

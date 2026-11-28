@@ -127,6 +127,17 @@ test('startup scans a granted directory without requesting permission', async ()
   f.manager.dispose()
 })
 
+test('rescan reports skipped deep directories without blocking other wallpapers', async () => {
+  const f = await setup({ values: { directory: directory() }, items: [item()], library: {
+    async collectDirectory(_handle, { onDepthLimit }) { onDepthLimit('Workshop/design-references/node_modules'); return [] },
+  } })
+  assert.equal(f.manager.state.items.length, 1)
+  assert.deepEqual(f.manager.state.skippedDirectories, ['Workshop/design-references/node_modules'])
+  assert.match(f.elements.get('warnings').textContent, /已跳过 1 个过深目录/)
+  assert.match(f.elements.get('warnings').textContent, /其他壁纸可继续使用/)
+  f.manager.dispose()
+})
+
 test('permission recovery stays idle until a click and requests synchronously', async () => {
   let requested = 0
   const f = await setup({ values: { directory: directory('prompt', () => { requested++; return Promise.resolve('granted') }) } })

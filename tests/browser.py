@@ -70,7 +70,8 @@ with sync_playwright() as p:
     # Reusable real browser file-system handles, not a JS mock IDB.
     manager.evaluate('''async ({image,video})=>{
       const root=await navigator.storage.getDirectory();
-      const directory=await root.getDirectoryHandle('431960',{create:true});
+      const content=await root.getDirectoryHandle('content',{create:true});
+      const directory=await content.getDirectoryHandle('98765',{create:true});
       async function write(name,data){const parts=name.split('/');let parent=directory;for(const part of parts.slice(0,-1))parent=await parent.getDirectoryHandle(part,{create:true});const h=await parent.getFileHandle(parts.at(-1),{create:true});const stream=await h.createWritable();await stream.write(data);await stream.close();}
       await write('art.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
       await write('loop.webm',Uint8Array.from(atob(video),c=>c.charCodeAt(0)));
@@ -87,13 +88,13 @@ with sync_playwright() as p:
           await write('web/local.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
         }else await write('scene/preview.png',Uint8Array.from(atob(image),c=>c.charCodeAt(0)));
       }
-      window.__testWallpaperDirectory=directory;
+      window.__testWallpaperDirectory=content;
       window.showDirectoryPicker=()=>new Promise(resolve=>setTimeout(()=>resolve(window.__testWallpaperDirectory),250));
     }''', payloads)
-    expect(manager.locator('#connect-empty')).to_be_visible()
-    manager.locator('#connect-empty').click()
+    expect(manager.locator('#locate-empty')).to_be_visible()
+    manager.locator('#locate-empty').click()
     expect(manager.locator('#directory-status')).to_contain_text('正在打开文件夹选择器')
-    expect(manager.locator('#directory-name')).to_have_text('431960')
+    expect(manager.locator('#directory-name')).to_have_text('98765')
     expect(manager.locator('.media-item')).to_have_count(60)
     expect(manager.locator('#directory-status')).to_contain_text('66 项')
     manager.locator('#next-page').click()
@@ -111,6 +112,11 @@ with sync_playwright() as p:
     manager.locator('#apply').click()
     expect(manager.locator('#current-title')).to_have_text('art.png')
     expect(player(site).locator('img')).to_be_visible()
+    # Matte surfaces must not hide the wallpaper completely after apply.
+    site.evaluate("document.body.dataset.material='matte'")
+    content_surface = site.locator('.app-content').evaluate('(el)=>getComputedStyle(el).backgroundColor')
+    assert (' / 0.' in content_surface or content_surface.startswith('rgba(')), content_surface
+    site.evaluate("delete document.body.dataset.material")
     site.screenshot(path=args.out / 'image-background.png')
     record('live manager apply was confirmed by the open WordPlay page and rendered the image')
     manager.locator('#search').fill('Synthetic web')
@@ -225,7 +231,7 @@ with sync_playwright() as p:
     manager = context.new_page()
     manager.goto(f'chrome-extension://{extension_id}/manager.html', wait_until='networkidle')
     permission = manager.evaluate('''async()=>{const {getValue}=await import('./src/core/storage.js');const h=await getValue('directory');return {name:h.name,kind:h.kind,permission:await h.queryPermission({mode:'read'})}}''')
-    assert permission == {'name':'431960','kind':'directory','permission':'granted'}, permission
+    assert permission == {'name':'98765','kind':'directory','permission':'granted'}, permission
     site = context.new_page(); site.goto('http://127.0.0.1:3147/scripts', wait_until='networkidle')
     expect(player(site).locator('img')).to_be_visible()
     record('browser restart restored directory handle and wallpaper')
