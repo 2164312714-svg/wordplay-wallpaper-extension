@@ -10,7 +10,8 @@ export function createManager({ document: doc, storage, library, path, media, ru
     'error-text', 'retry', 'retry-notify', 'dismiss-error', 'notice']
   const ui = Object.fromEntries(ids.map(id => [id, doc.getElementById(id)]))
   const state = { directory: null, permission: 'prompt', items: [], warnings: [], selected: null, current: null,
-    paused: false, scanning: false, applying: false, busy: false, search: '', kind: 'all', page: 1, notifyPending: false, restoring: true }
+    paused: false, scanning: false, connectionPhase: null, applying: false, busy: false,
+    search: '', kind: 'all', page: 1, notifyPending: false, restoring: true }
   let scanController, previewController, applyController, preview, disposed = false, directoryRevision = 0, selectionRevision = 0
   let retryAction = null, notificationRevision = 0
   const thumbURLs = new Set(), listeners = []
@@ -46,8 +47,9 @@ export function createManager({ document: doc, storage, library, path, media, ru
   function renderStatus() {
     const connected = Boolean(state.directory), authorized = state.permission === 'granted'
     text('directory-name', connected ? state.directory.name : '尚未连接目录')
-    text('directory-status', state.restoring ? '正在恢复本地设置…' : !connected ? '连接一次，下次自动恢复。' : !authorized ? '目录需要重新授权，当前背景仍然保留。' : state.scanning ? '正在读取本地文件…' : `${state.items.length} 项 · 只读访问`)
+    text('directory-status', state.restoring ? '正在恢复本地设置…' : state.connectionPhase === 'picker' ? '正在打开文件夹选择器…请选择 Wallpaper Engine 壁纸目录。' : state.connectionPhase === 'saving' ? '文件夹已选中，正在保存目录授权…' : !connected ? '连接一次，下次自动恢复。' : !authorized ? '目录需要重新授权，当前背景仍然保留。' : state.scanning ? '正在读取本地文件…大目录可能需要一些时间。' : `${state.items.length} 项 · 只读访问`)
     ui['connection-dot'].classList.toggle('connected', connected && authorized)
+    ui['connection-dot'].classList.toggle('connecting', state.connectionPhase !== null || state.scanning)
     show('connect', connected); show('disconnect', connected); show('reauthorize', connected && !authorized)
     show('rescan', connected && authorized && !state.scanning); show('cancel-scan', state.scanning)
     show('empty', !connected || !authorized); show('workspace', connected && authorized)
@@ -128,20 +130,28 @@ export function createManager({ document: doc, storage, library, path, media, ru
   function cancelScan() { scanController?.abort(); state.scanning = false; renderStatus(); renderGrid(); announce('扫描已停止，可点击“刷新目录”重试。') }
   async function connect() {
     // Preserve transient user activation: invoke the picker before any async work.
+    if (state.busy || state.restoring || disposed) return false
     let request
     try { request = pickDirectory({ mode: 'read', id: 'wordplay-wallpaper' }) } catch (error) { fail(error); return }
     const revision = ++directoryRevision
-    state.busy = true; clearError(); renderStatus()
+    state.busy = true; state.connectionPhase = 'picker'; clearError(); renderStatus()
     try {
       const handle = await request
       if (disposed || revision !== directoryRevision) return
+      state.connectionPhase = 'saving'; renderStatus()
       await storage.putValue('directory', handle)
       if (disposed || revision !== directoryRevision) return
       scanController?.abort(); releasePreview(); state.selected = null; state.items = []; state.warnings = []
-      state.directory = handle; state.permission = 'granted'; state.search = ''; state.kind = 'all'; state.page = 1
+      state.directory = handle; state.permission = 'granted'; state.connectionPhase = null; state.search = ''; state.kind = 'all'; state.page = 1
       ui.search.value = ''; ui['kind-filter'].value = 'all'; renderSelection(); await rescan()
-    } catch (error) { fail(error, connect) }
-    finally { if (!disposed && revision === directoryRevision) { state.busy = false; renderStatus() } }
+    } catch (error) {
+      if (!disposed && revision === directoryRevision) {
+        state.connectionPhase = null
+        if (error?.name === 'AbortError') announce('已取消目录选择，现有设置保持不变。')
+        else fail(error, connect)
+      }
+    }
+    finally { if (!disposed && revision === directoryRevision) { state.connectionPhase = null; state.busy = false; renderStatus() } }
   }
   async function reauthorize() {
     const handle = state.directory
@@ -160,7 +170,7 @@ export function createManager({ document: doc, storage, library, path, media, ru
     finally { if (!disposed && revision === directoryRevision) { state.busy = false; renderStatus() } }
   }
   async function disconnect() {
-    ++directoryRevision; scanController?.abort(); state.scanning = false; state.busy = true; renderStatus()
+    ++directoryRevision; scanController?.abort(); state.scanning = false; state.connectionPhase = null; state.busy = true; renderStatus()
     try {
       await storage.deleteValue('directory')
       state.directory = null; state.permission = 'prompt'; state.items = []; state.warnings = []; state.selected = null

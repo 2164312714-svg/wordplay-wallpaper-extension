@@ -63,7 +63,6 @@ with sync_playwright() as p:
     manager.goto(f'chrome-extension://{extension_id}/manager.html', wait_until='networkidle')
     # Reusable real browser file-system handles, not a JS mock IDB.
     manager.evaluate('''async ({image,video})=>{
-      const {putValue}=await import('./src/core/storage.js');
       const root=await navigator.storage.getDirectory();
       const directory=await root.getDirectoryHandle('431960',{create:true});
       async function write(name,data){const h=await directory.getFileHandle(name,{create:true});const stream=await h.createWritable();await stream.write(data);await stream.close();}
@@ -77,10 +76,15 @@ with sync_playwright() as p:
         await stream.write(JSON.stringify({title:'Unsupported '+kind,type:kind,file:kind==='scene'?'scene.pkg':'index.html'}));await stream.close();
       }
       await write('index.html','<script>fetch("https://example.invalid/never")</script>');
-      await putValue('directory',directory);
+      window.__testWallpaperDirectory=directory;
+      window.showDirectoryPicker=()=>new Promise(resolve=>setTimeout(()=>resolve(window.__testWallpaperDirectory),250));
     }''', payloads)
-    manager.reload(wait_until='networkidle')
+    expect(manager.locator('#connect-empty')).to_be_visible()
+    manager.locator('#connect-empty').click()
+    expect(manager.locator('#directory-status')).to_contain_text('正在打开文件夹选择器')
+    expect(manager.locator('#directory-name')).to_have_text('431960')
     expect(manager.locator('.media-item')).to_have_count(60)
+    expect(manager.locator('#directory-status')).to_contain_text('66 项')
     manager.locator('#next-page').click()
     expect(manager.locator('.media-item')).to_have_count(6)
     manager.locator('#search').fill('art.png')

@@ -135,10 +135,33 @@ test('read-only directory picker is the first connect side effect', async () => 
   let picked, f
   f = await setup({ pickDirectory(options) { picked = options; assert.equal(f.calls.length, 0); return Promise.resolve(directory()) } })
   f.calls.length = 0
-  const pending = f.manager.connect()
+  const connectButton = f.elements.get('connect-empty')
+  const connectHandler = connectButton.listeners.get('click')
+  assert.equal(typeof connectHandler, 'function', 'the visible first-run button must start the directory flow')
+  const pending = connectHandler()
   assert.deepEqual(picked, { mode: 'read', id: 'wordplay-wallpaper' })
   await pending
   assert.ok(f.entries.has('directory'))
+  f.manager.dispose()
+})
+
+test('directory connection reports picker and save progress instead of appearing idle', async () => {
+  let resolvePicker, resolveSave
+  const f = await setup({
+    pickDirectory() { return new Promise(resolve => { resolvePicker = resolve }) },
+    storage: { putValue() { return new Promise(resolve => { resolveSave = resolve }) } },
+  })
+  const pending = f.elements.get('connect-empty').listeners.get('click')()
+  assert.match(f.elements.get('directory-status').textContent, /正在打开文件夹选择器/)
+  assert.equal(f.elements.get('connect-empty').disabled, true)
+
+  resolvePicker(directory())
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.match(f.elements.get('directory-status').textContent, /正在保存目录授权/)
+
+  resolveSave()
+  await pending
+  assert.match(f.elements.get('directory-status').textContent, /\d+ 项/)
   f.manager.dispose()
 })
 
@@ -148,6 +171,7 @@ test('canceling the picker preserves directory and current background', async ()
   await f.manager.connect()
   assert.equal(f.entries.get('directory'), old)
   assert.equal(f.entries.get('current').title, '旧背景')
+  assert.match(f.elements.get('notice').textContent, /已取消目录选择/)
   f.manager.dispose()
 })
 
